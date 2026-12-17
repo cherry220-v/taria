@@ -1,0 +1,2 @@
+const VOXELS_PER_BLOCK = 16;
+const VOXEL_SIZE = 1 / VOXELS_PER_BLOCK; // 0.0625 (1/16 блока)

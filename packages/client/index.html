@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Taria — Babylon.js</title>
+    <title>Taria — Babylon.js + Colyseus</title>
     <style>
       html, body, #renderCanvas {
         width: 100%;
@@ -11,11 +11,58 @@
         margin: 0;
         padding: 0;
         overflow: hidden;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       }
+      #panel {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        width: 320px;
+        background: rgba(15, 20, 28, 0.82);
+        backdrop-filter: blur(6px);
+        color: #e6edf3;
+        padding: 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 1.45;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        user-select: none;
+      }
+      .row { display: flex; justify-content: space-between; gap: 8px; }
+      .val { color: #79c0ff; font-weight: 600; }
+      hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 8px 0; }
+      #log {
+        margin-top: 8px;
+        max-height: 110px;
+        overflow-y: auto;
+        font-size: 11px;
+        color: #9da7b3;
+        white-space: pre-wrap;
+      }
+      input[type="range"] { width: 100%; margin: 4px 0; }
     </style>
   </head>
   <body>
     <canvas id="renderCanvas"></canvas>
+
+    <div id="panel">
+      <div id="connection" style="font-weight: bold; margin-bottom: 6px; color: #ff9b9b;">Подключение...</div>
+      <div class="row"><span>FPS / Режим [N]:</span><span><b id="fps" class="val">0</b> · <b id="movementMode" class="val">NOCLIP</b></span></div>
+      <div class="row"><span>Позиция:</span><span id="position" class="val">—</span></div>
+      <div class="row"><span>Чанки / Треугольники:</span><span id="geometry" class="val">0 / 0</span></div>
+      <div class="row"><span>Детальные / LOD:</span><span id="lodCount" class="val">0 / 0</span></div>
+      <div class="row"><span>Очередь воркеров:</span><span id="queue" class="val">0 / 0</span></div>
+      <hr />
+      <div class="row"><span>Принято по сети:</span><span id="sentBytes" class="val">0 Б</span></div>
+      <div class="row"><span>Память JS (Heap):</span><span id="clientHeap" class="val">—</span></div>
+      <div class="row"><span>Память сервера (RSS):</span><span id="serverRss" class="val">—</span></div>
+      <hr />
+      <div class="row"><span>Дальность прорисовки:</span><span id="distanceValue" class="val">3</span></div>
+      <input id="renderDistance" type="range" min="1" max="8" value="3" />
+      <div style="color: #8b949e; font-size: 11px;">[F3] панель · [N] полёт · [Space/Ctrl] высота · [Shift] ускорение</div>
+      <div id="log"></div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
