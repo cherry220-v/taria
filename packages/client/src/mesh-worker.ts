@@ -56,9 +56,10 @@ function pushQuad(
 }
 
 self.onmessage = async (e: MessageEvent) => {
-  const { packetBuffer } = e.data as {
+  const { packetBuffer, detailed, requestKey } = e.data as {
     packetBuffer: ArrayBuffer;
     detailed: boolean;
+    requestKey: string;
   };
 
   const ds = new DecompressionStream("deflate");
@@ -288,7 +289,7 @@ self.onmessage = async (e: MessageEvent) => {
   const maxHeight = minBlockY + maxSolidLocalCellY * cellSize;
 
   (self as unknown as Worker).postMessage(
-    { chunkX, chunkZ, maxHeight, positions: posArr, indices: idxArr, normals: normArr, colors: colArr },
+    { requestKey, detailed, chunkX, chunkZ, maxHeight, positions: posArr, indices: idxArr, normals: normArr, colors: colArr },
     new Array(posArr.buffer, idxArr.buffer, normArr.buffer, colArr.buffer)
   );
 };

@@ -16,3 +16,8 @@ export interface ChunkRequest {
   z: number;
   detailed: boolean;
 }
+
+export interface ChunkBatchRequest {
+  generation: number;
+  chunks: ChunkRequest[];
+}

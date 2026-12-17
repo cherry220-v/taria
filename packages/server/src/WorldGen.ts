@@ -80,6 +80,15 @@ function surfaceVoxelY(wx: number, wz: number, seed: number): number {
 
 }
 
+export function isWorldVoxelSolid(vx: number, vy: number, vz: number, seed: number): boolean {
+  if (vy < 0) return true;
+  if (vy >= CHUNK_HEIGHT_BLOCKS * VOXELS_PER_BLOCK) return false;
+
+  const surfVY = surfaceVoxelY(vx * VOXEL_SIZE, vz * VOXEL_SIZE, seed);
+  return vy < surfVY;
+}
+
+
 /**
  * Генерирует и сжимает чанк:
  * - detailed = true: полная сетка 16x16x16 на блок + RLE смешанных блоков (~40-60 КБ после deflate)
@@ -105,7 +114,21 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
     for (let gz = 0; gz < gridDim; gz++) {
       const vx = startVX + (gx - 1) * step;
       const vz = startVZ + (gz - 1) * step;
-      const sy = surfaceVoxelY(vx * VOXEL_SIZE, vz * VOXEL_SIZE, seed);
+
+      let sy: number;
+      if (detailed) {
+        sy = surfaceVoxelY(vx * VOXEL_SIZE, vz * VOXEL_SIZE, seed);
+      } else {
+        const half = (step - 1) * VOXEL_SIZE;
+        const wx = vx * VOXEL_SIZE;
+        const wz = vz * VOXEL_SIZE;
+        const h00 = surfaceVoxelY(wx, wz, seed);
+        const h10 = surfaceVoxelY(wx + half, wz, seed);
+        const h01 = surfaceVoxelY(wx, wz + half, seed);
+        const h11 = surfaceVoxelY(wx + half, wz + half, seed);
+        sy = Math.round((h00 + h10 + h01 + h11) * 0.25);
+      }
+
       surfMap[gx * gridDim + gz] = sy;
 
       if (gx >= 1 && gx < gridDim - 1 && gz >= 1 && gz < gridDim - 1) {
@@ -114,6 +137,7 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
       }
     }
   }
+
 
   const getSurf = (lx: number, lz: number) => surfMap[(lx + 1) * gridDim + (lz + 1)];
 
@@ -197,12 +221,15 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
                 mat = vy < WATER_LEVEL_VY ? WATER : AIR;
               } else {
                 const depth = surfVY - vy;
-                if (slope >= 3) mat = STONE;
+                const grassThickness = 3 * step;
+
+                if (surfVY >= 36 * VOXELS_PER_BLOCK && slope <= 4 && depth <= step) mat = SNOW;
+                else if (slope >= 3) mat = STONE;
                 else if (surfVY <= WATER_LEVEL_VY + 6 && depth <= 5) mat = SAND;
-                else if (surfVY >= 46 * VOXELS_PER_BLOCK && depth <= 4) mat = SNOW;
-                else if (depth <= 3) mat = GRASS;
-                else if (depth <= 11) mat = DIRT;
+                else if (depth <= grassThickness) mat = GRASS;
+                else if (depth <= grassThickness + 8) mat = DIRT;
               }
+
 
               blockVoxels[ptr++] = mat;
               if (firstMat === -1) firstMat = mat;
