@@ -55,10 +55,15 @@ export function hasLineOfSight(
     stepZ < 0 ? (vz * VOXEL_SIZE - z0) / dz : Infinity;
 
   let consecutiveSolid = 0;
-  const maxSteps = 2048;
+  const manhattanSteps = Math.abs(endVX - vx) + Math.abs(endVY - vy) + Math.abs(endVZ - vz);
+  const maxSteps = manhattanSteps + 4;
 
   for (let i = 0; i < maxSteps; i++) {
-    if (vx === endVX && vy === endVY && vz === endVZ) {
+    if (
+      Math.abs(vx - endVX) <= 1 &&
+      Math.abs(vy - endVY) <= 1 &&
+      Math.abs(vz - endVZ) <= 1
+    ) {
       return true;
     }
 
@@ -82,7 +87,6 @@ export function hasLineOfSight(
 
     if (isSolidVoxel(vx, vy, vz)) {
       consecutiveSolid++;
-      // Игнорируем одиночные тонкие края уступов толщиной 1-2 микро-вокселя
       if (consecutiveSolid >= SOLID_VOXELS_TO_BLOCK) {
         return false;
       }
@@ -91,7 +95,7 @@ export function hasLineOfSight(
     }
   }
 
-  return false;
+  return true;
 }
 
 export function canPlayerSeeTarget(

@@ -1,23 +1,29 @@
+import { type BuiltGeometry } from "./mesher/GreedyMesher.ts";
+import { type DecodedBlockGroupPayload } from "./mesh-worker.ts";
+
 export interface WorkerResult {
   requestKey: string;
   detailed: boolean;
+  meshOnly?: boolean;
+  maskRevision?: number;
   chunkX: number;
   chunkZ: number;
+  minBlockY: number;
   maxHeight: number;
-  positions: Float32Array;
-  indices: Uint16Array | Uint32Array;
-  normals: Float32Array;
-  colors: Float32Array;
-  minBlockY: number,
-  dimY: number,
-  voxels: Uint8Array | null
+  lodGeometry: BuiltGeometry | null;
+  blockGroups: Array<DecodedBlockGroupPayload> | null;
 }
 
 export interface WorkerJob {
   requestKey: string;
   packetBuffer: ArrayBuffer;
   detailed: boolean;
+
+  meshOnly?: boolean;
+  maskedBlocks?: number[];
+  maskRevision?: number;
 }
+
 
 interface WorkerState {
   worker: Worker;
@@ -26,8 +32,8 @@ interface WorkerState {
 }
 
 export class WorkerPool {
-  private workers: WorkerState[] = new Array();
-  private queue: WorkerJob[] = new Array();
+  private workers = new Array<WorkerState>();
+  private queue = new Array<WorkerJob>();
   public readonly workerCount: number;
 
   constructor(
@@ -98,7 +104,7 @@ export class WorkerPool {
       }
     }
 
-    for (const state of [...this.workers]) {
+    for (const state of new Array(...this.workers)) {
       if (state.busy && state.requestKey && !isDesired(state.requestKey)) {
         this.replaceWorkerState(state);
       }
@@ -121,7 +127,7 @@ export class WorkerPool {
 
       state.busy = true;
       state.requestKey = job.requestKey;
-      state.worker.postMessage(job, [job.packetBuffer]);
+      state.worker.postMessage(job, new Array(job.packetBuffer));
     }
   }
 }

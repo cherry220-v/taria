@@ -11,6 +11,12 @@ export const SAND = 4;
 export const SNOW = 5;
 export const WATER = 6;
 
+export * from "./VoxelGroup.ts";
+export * from "./VoxelObject.ts";
+export * from "./ChunkSection.ts";
+export * from "./StructureArchive.ts"
+export * from "./VoxelPalette.ts"
+
 export interface ChunkRequest {
   x: number;
   z: number;
@@ -20,4 +26,19 @@ export interface ChunkRequest {
 export interface ChunkBatchRequest {
   generation: number;
   chunks: ChunkRequest[];
+  renderDistance?: number;
+}
+
+export interface VoxelEditRequest {
+  vx: number;
+  vy: number;
+  vz: number;
+  material: number; // AIR (0) для разрушения или ID блока (например, STONE = 3) для установки
+}
+
+export interface VoxelDeltaPacket {
+  chunkX: number;
+  chunkZ: number;
+  version: number;
+  edits: VoxelEditRequest[];
 }

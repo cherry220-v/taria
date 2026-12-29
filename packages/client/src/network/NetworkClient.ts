@@ -1,5 +1,5 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { type ChunkBatchRequest } from "@game/shared";
+import { type ChunkBatchRequest, type VoxelDeltaPacket, type VoxelEditRequest } from "@game/shared";
 
 export interface ServerStats {
   rss: number;
@@ -28,6 +28,7 @@ export class NetworkClient {
       onConnected: () => void;
       onDisconnected: () => void;
       onChunkData: (bytes: Uint8Array) => void;
+      onVoxelDelta: (packet: VoxelDeltaPacket) => void;
       onServerStats: (stats: ServerStats) => void;
       onPlayerUpdate: (data: RemotePlayerPayload) => void;
       onPlayerLeave: (sessionId: string) => void;
@@ -67,6 +68,10 @@ export class NetworkClient {
         this.callbacks.onChunkData(bytes);
       });
 
+      room.onMessage("voxel_delta", (packet: VoxelDeltaPacket) => {
+        this.callbacks.onVoxelDelta(packet);
+      });
+
       room.onMessage("server_stats", (stats: ServerStats) => {
         this.callbacks.onServerStats(stats);
       });
@@ -104,6 +109,10 @@ export class NetworkClient {
 
   public requestChunkBatch(batch: ChunkBatchRequest) {
     this.room?.send("request_chunks", batch);
+  }
+
+  public sendEditVoxels(edits: VoxelEditRequest[]) {
+    this.room?.send("edit_voxels", edits);
   }
 
   public sendPlayerMove(data: { x: number; y: number; z: number; yaw: number; pitch: number; speed: number }) {

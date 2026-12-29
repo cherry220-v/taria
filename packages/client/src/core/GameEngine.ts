@@ -33,7 +33,8 @@ export class GameEngine {
 
   private setupEnvironment() {
     const sky = new Color3(0.624, 0.769, 0.910);
-    this.scene.clearColor = new Color4(sky.r, sky.g, sky.b, 1);
+    this.scene.clearColor = new Color4(0.45, 0.62, 0.80, 1);
+    this.scene.fogColor = new Color3(0.45, 0.62, 0.80);
     // this.scene.fogMode = Scene.FOGMODE_LINEAR;
     // this.scene.fogColor = sky.clone();
     // this.scene.fogStart = 45;
@@ -45,10 +46,11 @@ export class GameEngine {
     ambient.intensity = 0.95;
     ambient.diffuse = new Color3(0.75, 0.84, 0.93);
     ambient.groundColor = new Color3(0.42, 0.36, 0.27);
+    ambient.specular = Color3.Black();
 
     const sun = new DirectionalLight("sun", new Vector3(-0.5, -1, 0.3), this.scene);
     sun.intensity = 0.82;
     sun.diffuse = new Color3(1.0, 0.95, 0.82);
-    sun.specular = new Color3(0.25, 0.23, 0.18);
+    sun.specular = Color3.Black();
   }
 }

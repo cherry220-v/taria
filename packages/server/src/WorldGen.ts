@@ -52,6 +52,50 @@ function ridgedNoise(x: number, y: number, z: number): number {
   return ridge * ridge;
 }
 
+const worldEdits = new Map<string, Map<number, number>>();
+
+function packLocalKey(lx: number, vy: number, lz: number): number {
+  return (vy << 16) | (lx << 8) | lz;
+}
+
+export function applyServerVoxelEdit(vx: number, vy: number, vz: number, material: number) {
+  const dimXZ = CHUNK_SIZE * VOXELS_PER_BLOCK;
+  const cx = Math.floor(vx / dimXZ);
+  const cz = Math.floor(vz / dimXZ);
+  const lx = ((vx % dimXZ) + dimXZ) % dimXZ;
+  const lz = ((vz % dimXZ) + dimXZ) % dimXZ;
+
+  const chunkKey = `${cx},${cz}`;
+  let map = worldEdits.get(chunkKey);
+  if (!map) {
+    map = new Map();
+    worldEdits.set(chunkKey, map);
+  }
+  map.set(packLocalKey(lx, vy, lz), material);
+}
+
+export function isWorldVoxelSolid(vx: number, vy: number, vz: number, seed: number): boolean {
+  if (vy < 0) return true;
+  if (vy >= CHUNK_HEIGHT_BLOCKS * VOXELS_PER_BLOCK) return false;
+
+  const dimXZ = CHUNK_SIZE * VOXELS_PER_BLOCK;
+  const cx = Math.floor(vx / dimXZ);
+  const cz = Math.floor(vz / dimXZ);
+  const edits = worldEdits.get(`${cx},${cz}`);
+
+  if (edits) {
+    const lx = ((vx % dimXZ) + dimXZ) % dimXZ;
+    const lz = ((vz % dimXZ) + dimXZ) % dimXZ;
+    const overridden = edits.get(packLocalKey(lx, vy, lz));
+    if (overridden !== undefined) {
+      return overridden !== AIR && overridden !== WATER;
+    }
+  }
+
+  const surfVY = surfaceVoxelY(vx * VOXEL_SIZE, vz * VOXEL_SIZE, seed);
+  return vy < surfVY;
+}
+
 function surfaceVoxelY(wx: number, wz: number, seed: number): number {
   const ox = (seed % 10000) * 13.7;
   const oz = (seed % 10000) * 29.3;
@@ -79,15 +123,6 @@ function surfaceVoxelY(wx: number, wz: number, seed: number): number {
   return Math.round(heightBlocks * VOXELS_PER_BLOCK);
 
 }
-
-export function isWorldVoxelSolid(vx: number, vy: number, vz: number, seed: number): boolean {
-  if (vy < 0) return true;
-  if (vy >= CHUNK_HEIGHT_BLOCKS * VOXELS_PER_BLOCK) return false;
-
-  const surfVY = surfaceVoxelY(vx * VOXEL_SIZE, vz * VOXEL_SIZE, seed);
-  return vy < surfVY;
-}
-
 
 /**
  * Генерирует и сжимает чанк:
@@ -126,7 +161,7 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
         const h10 = surfaceVoxelY(wx + half, wz, seed);
         const h01 = surfaceVoxelY(wx, wz + half, seed);
         const h11 = surfaceVoxelY(wx + half, wz + half, seed);
-        sy = Math.round((h00 + h10 + h01 + h11) * 0.25);
+        sy = surfaceVoxelY(wx, wz, seed);
       }
 
       surfMap[gx * gridDim + gz] = sy;
@@ -153,14 +188,31 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
       slopeMap[lx * chunkCellsXZ + lz] = slope;
     }
   }
-
+  const edits = worldEdits.get(`${chunkX},${chunkZ}`);
+  if (edits) {
+    for (const packedKey of edits.keys()) {
+      const vy = packedKey >>> 16;
+      if (vy < minVY) minVY = vy;
+      if (vy > maxVY) maxVY = vy;
+    }
+  }
   const topLimitVY = Math.max(maxVY, WATER_LEVEL_VY);
   const minBlockY = Math.max(0, Math.floor((minVY - 8) / VOXELS_PER_BLOCK));
   const maxBlockY = Math.min(CHUNK_HEIGHT_BLOCKS - 1, Math.floor((topLimitVY + VOXELS_PER_BLOCK) / VOXELS_PER_BLOCK));
 
   const heightBlocks = maxBlockY - minBlockY + 1;
-  const maxPossibleBytes = 20 + heightBlocks * CHUNK_SIZE * CHUNK_SIZE * (voxelsInBlock * 2 + 4);
-  const rawOut = new Uint8Array(maxPossibleBytes);
+  // Буфер растёт по фактическому объёму RLE. Предварительное выделение
+  // worst-case для всего чанка раздувало RAM на ровном месте.
+  let rawOut = new Uint8Array(Math.max(1024, Math.min(65536,
+    20 + heightBlocks * CHUNK_SIZE * CHUNK_SIZE * 8)));
+  const ensureCapacity = (required: number) => {
+    if (required <= rawOut.length) return;
+    let capacity = rawOut.length;
+    while (capacity < required) capacity = Math.max(capacity * 2, required);
+    const grown = new Uint8Array(capacity);
+    grown.set(rawOut.subarray(0, writeOffset));
+    rawOut = grown;
+  };
 
   const header = new Int32Array(rawOut.buffer, 0, 5);
   header[0] = chunkX;
@@ -171,6 +223,18 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
 
   let writeOffset = 20;
   const blockVoxels = new Uint8Array(voxelsInBlock);
+  const editsByBlock = new Map<string, Array<{ lx: number; vy: number; lz: number; material: number }>>();
+  if (edits) {
+    for (const [packedKey, material] of edits) {
+      const vy = packedKey >>> 16;
+      const lx = (packedKey >>> 8) & 0xff;
+      const lz = packedKey & 0xff;
+      const key = `${Math.floor(lx / VOXELS_PER_BLOCK)},${Math.floor(vy / VOXELS_PER_BLOCK)},${Math.floor(lz / VOXELS_PER_BLOCK)}`;
+      let list = editsByBlock.get(key);
+      if (!list) editsByBlock.set(key, list = []);
+      list.push({ lx, vy, lz, material });
+    }
+  }
 
   for (let by = minBlockY; by <= maxBlockY; by++) {
     const blockBottomVY = by * VOXELS_PER_BLOCK;
@@ -191,13 +255,19 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
           }
         }
 
-        if (blockBottomVY >= blockMaxSurf && blockBottomVY >= WATER_LEVEL_VY) {
+        // Индекс edits построен один раз: проверка блока O(1), без полного
+        // прохода по всем изменениям для каждого storage-блока.
+        const blockEdits = editsByBlock.get(`${bx},${by},${bz}`);
+        const blockHasEdits = !!blockEdits;
+
+        if (!blockHasEdits && blockBottomVY >= blockMaxSurf && blockBottomVY >= WATER_LEVEL_VY) {
+          ensureCapacity(writeOffset + 2);
           rawOut[writeOffset++] = 0;
           rawOut[writeOffset++] = AIR;
           continue;
         }
-
-        if (blockTopVY < blockMinSurf - 12) {
+        if (!blockHasEdits && blockTopVY < blockMinSurf - 12) {
+          ensureCapacity(writeOffset + 2);
           rawOut[writeOffset++] = 0;
           rawOut[writeOffset++] = STONE;
           continue;
@@ -238,6 +308,26 @@ export function generatePackedChunk(chunkX: number, chunkZ: number, seed: number
           }
         }
 
+        // Накладываем реальные изменения на сгенерированные воксели.
+        // При LOD изменение попадает в соответствующую агрегированную ячейку.
+        if (blockEdits) {
+          for (const edit of blockEdits) {
+            const vxL = Math.floor((edit.lx - bx * VOXELS_PER_BLOCK) / step);
+            const vyL = Math.floor((edit.vy - blockBottomVY) / step);
+            const vzL = Math.floor((edit.lz - bz * VOXELS_PER_BLOCK) / step);
+            if (vxL < 0 || vxL >= subPerBlock || vyL < 0 || vyL >= subPerBlock || vzL < 0 || vzL >= subPerBlock) continue;
+            blockVoxels[(vyL * subPerBlock + vxL) * subPerBlock + vzL] = edit.material;
+          }
+          firstMat = blockVoxels[0];
+          isUniform = true;
+          for (let i = 1; i < voxelsInBlock; i++) {
+            if (blockVoxels[i] !== firstMat) { isUniform = false; break; }
+          }
+        }
+
+        // Резервируем место только под текущий блок, а не под worst-case
+        // всего чанка. Это сохраняет защиту от переполнения без пиков RAM.
+        ensureCapacity(writeOffset + 3 + voxelsInBlock * 3);
         if (isUniform) {
           rawOut[writeOffset++] = 0;
           rawOut[writeOffset++] = firstMat;

@@ -1,7 +1,7 @@
 import { Room, type Client } from "colyseus";
 import { Schema, type } from "@colyseus/schema";
-import { type ChunkBatchRequest, type ChunkRequest } from "@game/shared";
-import { isWorldVoxelSolid } from "./WorldGen.ts";
+import { CHUNK_HEIGHT_BLOCKS, CHUNK_SIZE, VOXEL_SIZE, VOXELS_PER_BLOCK, type ChunkBatchRequest, type ChunkRequest, type VoxelDeltaPacket, type VoxelEditRequest } from "@game/shared";
+import { applyServerVoxelEdit, isWorldVoxelSolid } from "./WorldGen.ts";
 import { canPlayerSeeTarget, type ServerPlayerPos } from "./PlayerPos.ts";
 import { ChunkManager } from "./world/ChunkManager.ts";
 
@@ -15,8 +15,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   state = new WorldState(this.worldName);
 
   private chunkManager = new ChunkManager(this.state.seed, this.worldName);
-  private clientQueues = new Map<string, { generation: number; items: ChunkRequest[]; inFlight: number }>();
-
+  private clientQueues = new Map<string, {
+    generation: number;
+    items: ChunkRequest[];
+    inFlight: number;
+    requested: Set<string>;
+  }>();
   private players = new Map<string, ServerPlayerPos>();
   private lastSeenTime = new Map<string, Map<string, number>>();
   private totalSentBytes = 0;
@@ -36,17 +40,43 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   }
 
   onCreate() {
+
     this.onMessage("request_chunks", (client: Client, batch: ChunkBatchRequest) => {
-      if (!batch || typeof batch.generation !== "number" || !Array.isArray(batch.chunks)) return;
+      if (
+        !batch ||
+        typeof batch.generation !== "number" ||
+        !Array.isArray(batch.chunks)
+      ) return;
 
       const current = this.clientQueues.get(client.sessionId);
+
+      // Игнорируем устаревшие поколения.
       if (current && batch.generation < current.generation) return;
 
-      this.clientQueues.set(client.sessionId, {
-        generation: batch.generation,
-        items: [...batch.chunks],
-        inFlight: current?.inFlight ?? 0
-      });
+      let queue = current;
+
+      // Новое поколение: сбрасываем старую очередь,
+      // но сохраняем счётчик выполняющихся задач.
+      if (!queue || batch.generation > queue.generation) {
+        queue = {
+          generation: batch.generation,
+          items: [],
+          inFlight: current?.inFlight ?? 0,
+          requested: new Set<string>()
+        };
+        const player = this.players.get(client.sessionId);
+        if (player) player.renderDistance = batch.renderDistance;
+        this.clientQueues.set(client.sessionId, queue);
+      }
+
+      for (const chunk of batch.chunks) {
+        const key = `${chunk.x},${chunk.z},${chunk.detailed ? 1 : 0}`;
+
+        if (queue.requested.has(key)) continue;
+
+        queue.requested.add(key);
+        queue.items.push(chunk);
+      }
     });
 
     this.onMessage(
@@ -63,6 +93,65 @@ export class WorldRoom extends Room<{ state: WorldState }> {
         player.speed = data.speed;
       }
     );
+
+    this.onMessage("edit_voxels", (client: Client, edits: VoxelEditRequest[]) => {
+      const player = this.players.get(client.sessionId);
+      if (!player || !Array.isArray(edits) || edits.length === 0) return;
+
+      const dimXZ = CHUNK_SIZE * VOXELS_PER_BLOCK;
+      const byChunk = new Map<string, { cx: number; cz: number; list: VoxelEditRequest[] }>();
+
+      for (const edit of edits) {
+        if (edit.vy < 1 || edit.vy >= CHUNK_HEIGHT_BLOCKS * VOXELS_PER_BLOCK) continue;
+
+        // Античит: проверяем дистанцию от игрока до изменяемого вокселя (не дальше 7 блоков)
+        const wx = edit.vx * VOXEL_SIZE;
+        const wy = edit.vy * VOXEL_SIZE;
+        const wz = edit.vz * VOXEL_SIZE;
+        const distSq = (wx - player.x) ** 2 + (wy - (player.y + 1.5)) ** 2 + (wz - player.z) ** 2;
+        if (distSq > 49) continue;
+
+        applyServerVoxelEdit(edit.vx, edit.vy, edit.vz, edit.material);
+
+        const cx = Math.floor(edit.vx / dimXZ);
+        const cz = Math.floor(edit.vz / dimXZ);
+        const key = `${cx},${cz}`;
+
+        let bucket = byChunk.get(key);
+        if (!bucket) {
+          bucket = { cx, cz, list: new Array() };
+          byChunk.set(key, bucket);
+        }
+        bucket.list.push(edit);
+      }
+
+      // Инвалидируем кеш изменённых чанков и рассылаем дельту ТОЛЬКО тем клиентам, кто видит этот чанк
+      for (const [chunkKey, bucket] of byChunk.entries()) {
+        this.chunkManager.invalidateChunk(bucket.cx, bucket.cz);
+
+        const packet: VoxelDeltaPacket = {
+          chunkX: bucket.cx,
+          chunkZ: bucket.cz,
+          version: Date.now(),
+          edits: bucket.list
+        };
+
+        for (const otherClient of this.clients) {
+          const otherPlayer = this.players.get(otherClient.sessionId);
+          if (!otherPlayer) continue;
+
+          const pCX = Math.floor(otherPlayer.x / CHUNK_SIZE);
+          const pCZ = Math.floor(otherPlayer.z / CHUNK_SIZE);
+          const maxDist = otherPlayer.renderDistance + 2;
+
+          // Отправляем только если чанк находится в области видимости/влияния этого клиента
+          if (Math.abs(bucket.cx - pCX) <= maxDist && Math.abs(bucket.cz - pCZ) <= maxDist) {
+            otherClient.send("voxel_delta", packet);
+          }
+        }
+      }
+    });
+
 
     this.clock.setInterval(() => {
       for (const client of this.clients) {

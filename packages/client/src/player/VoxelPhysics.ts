@@ -2,10 +2,10 @@ import { Vector3 } from "@babylonjs/core";
 import { VOXELS_PER_BLOCK, VOXEL_SIZE } from "@game/shared";
 
 export interface PlayerDimensions {
-  widthVoxels: number;     // 8 вокселей (0.5 блока — ширина в плечах)
-  heightVoxels: number;    // 28 вокселей (1.75 блока — полный рост)
-  eyeHeightVoxels: number; // 26 вокселей (1.625 блока — уровень глаз)
-  maxStepVoxels: number;   // 6 вокселей (0.375 блока — авто-шаг по склонам без прыжка)
+  widthVoxels: number;
+  heightVoxels: number;
+  eyeHeightVoxels: number;
+  maxStepVoxels: number;
 }
 
 export class VoxelPhysics {
@@ -35,10 +35,9 @@ export class VoxelPhysics {
   }
 
   public jump() {
-    if (this.grounded) {
-      this.velocityY = this.jumpVelocity;
-      this.grounded = false;
-    }
+    if (!this.grounded) return;
+    this.velocityY = this.jumpVelocity;
+    this.grounded = false;
   }
 
   public step(
@@ -47,30 +46,50 @@ export class VoxelPhysics {
     dt: number,
     isSolidVoxel: (vx: number, vy: number, vz: number) => boolean
   ) {
-    const halfW = (this.dims.widthVoxels * 0.5) * VOXEL_SIZE;
+    dt = Math.max(0, Math.min(dt, 0.05));
+    const halfW = this.dims.widthVoxels * 0.5 * VOXEL_SIZE;
     const height = this.dims.heightVoxels * VOXEL_SIZE;
     const maxStep = this.dims.maxStepVoxels * VOXEL_SIZE;
 
-    // 1. Вертикальное движение (гравитация и приземление)
+    // Если блок появился в текущем AABB игрока, выталкиваем его в ближайшее свободное место сверху.
+    if (this.collidesAABB(feetPos.x, feetPos.y, feetPos.z, halfW, height, isSolidVoxel)) {
+      for (let lift = VOXEL_SIZE; lift <= 2.0; lift += VOXEL_SIZE) {
+        if (!this.collidesAABB(feetPos.x, feetPos.y + lift, feetPos.z, halfW, height, isSolidVoxel)) {
+          feetPos.y += lift;
+          this.velocityY = 0;
+          this.grounded = false;
+          this.visualStepOffsetY = 0;
+          break;
+        }
+      }
+    }
+
+    // Вертикальное перемещение с поиском фактической границы столкновения.
     this.velocityY -= this.gravity * dt;
     const dy = this.velocityY * dt;
-
-    if (dy !== 0) {
-      const nextY = feetPos.y + dy;
-      if (!this.collidesAABB(feetPos.x, nextY, feetPos.z, halfW, height, isSolidVoxel)) {
-        feetPos.y = nextY;
+    if (Math.abs(dy) > 1e-8) {
+      const fromY = feetPos.y;
+      const toY = fromY + dy;
+      if (!this.collidesAABB(feetPos.x, toY, feetPos.z, halfW, height, isSolidVoxel)) {
+        feetPos.y = toY;
         this.grounded = false;
       } else {
-        if (dy < 0) {
-          // Ставим ноги ровно на верхнюю грань опорного микро-вокселя
-          feetPos.y = Math.ceil((feetPos.y + dy) * VOXELS_PER_BLOCK) * VOXEL_SIZE;
-          this.grounded = true;
+        let safeY = fromY;
+        let blockedY = toY;
+        for (let i = 0; i < 14; i++) {
+          const mid = (safeY + blockedY) * 0.5;
+          if (this.collidesAABB(feetPos.x, mid, feetPos.z, halfW, height, isSolidVoxel)) {
+            blockedY = mid;
+          } else {
+            safeY = mid;
+          }
         }
+        feetPos.y = safeY;
+        if (dy < 0) this.grounded = true;
         this.velocityY = 0;
       }
     }
 
-    // 2. Плавный шаг по X и Z с Auto-Step
     if (moveDeltaXZ.dx !== 0) {
       this.moveAxisWithStep(feetPos, moveDeltaXZ.dx, 0, halfW, height, maxStep, isSolidVoxel);
     }
@@ -78,7 +97,6 @@ export class VoxelPhysics {
       this.moveAxisWithStep(feetPos, 0, moveDeltaXZ.dz, halfW, height, maxStep, isSolidVoxel);
     }
 
-    // 3. Сглаживание камеры после подъёма на ступеньку
     if (Math.abs(this.visualStepOffsetY) > 0.0001) {
       this.visualStepOffsetY *= Math.pow(0.0005, dt);
     } else {
@@ -104,19 +122,17 @@ export class VoxelPhysics {
       return;
     }
 
-    // Пробуем приподняться по 1 микро-вокселю вверх до maxStep (6 вокселей)
+    // Авто-шаг только при наличии опоры, иначе стены не превращаются в лестницы в воздухе.
+    if (!this.grounded || this.velocityY > 0) return;
+
     for (let lift = VOXEL_SIZE; lift <= maxStep + 1e-5; lift += VOXEL_SIZE) {
       const liftedY = feetPos.y + lift;
-
-      // Проверяем потолок над головой (высота 28 вокселей)
-      if (this.collidesAABB(feetPos.x, liftedY, feetPos.z, halfW, height, isSolidVoxel)) {
-        break;
-      }
-
+      if (this.collidesAABB(feetPos.x, liftedY, feetPos.z, halfW, height, isSolidVoxel)) break;
       if (!this.collidesAABB(targetX, liftedY, targetZ, halfW, height, isSolidVoxel)) {
         feetPos.x = targetX;
         feetPos.z = targetZ;
         feetPos.y = liftedY;
+        this.velocityY = 0;
         this.grounded = true;
         this.visualStepOffsetY -= lift;
         return;

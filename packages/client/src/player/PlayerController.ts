@@ -39,7 +39,7 @@ export class PlayerController {
     this.camera.angularSensibility = 2200;
 
     this.model.root.setEnabled(false)
-    
+
     this.bindNoclipKeys();
 
     canvas.addEventListener("click", () => canvas.requestPointerLock?.());
@@ -141,6 +141,23 @@ export class PlayerController {
       this.feetPos.y + this.physics.eyeHeightWorld + this.physics.cameraOffsetY,
       this.feetPos.z
     );
+  }
+
+  public getBounds() {
+    const halfW = (this.physics.dims.widthVoxels * 0.5) * (1 / 16);
+    const height = this.physics.dims.heightVoxels * (1 / 16);
+    const x = this.noclip ? this.camera.position.x : this.feetPos.x;
+    const y = this.noclip ? this.camera.position.y - this.physics.eyeHeightWorld : this.feetPos.y;
+    const z = this.noclip ? this.camera.position.z : this.feetPos.z;
+
+    return {
+      minX: x - halfW,
+      maxX: x + halfW,
+      minY: y,
+      maxY: y + height,
+      minZ: z - halfW,
+      maxZ: z + halfW
+    };
   }
 
   public getNetworkState() {

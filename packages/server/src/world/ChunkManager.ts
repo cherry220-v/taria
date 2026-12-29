@@ -69,6 +69,15 @@ export class ChunkManager {
     this.memoryCache.set(key, data);
   }
 
+  public invalidateChunk(x: number, z: number): void {
+    this.memoryCache.delete(`${x},${z},1`);
+    this.memoryCache.delete(`${x},${z},0`);
+
+    void this.getChunkPayload(x, z, true).then((freshCompressed) => {
+      this.storage.enqueueSave(x, z, true, freshCompressed);
+    });
+  }
+
   public async shutdown(): Promise<void> {
     await this.storage.close();
     this.memoryCache.clear();

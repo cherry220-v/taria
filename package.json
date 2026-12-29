@@ -5,8 +5,8 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently -n SERVER,CLIENT -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
-    "build": "npm run build -w shared && npm run build -w server && npm run build -w client"
+  "dev": "concurrently \"npm run dev --workspace=packages/server\" \"npm run dev --workspace=packages/client\" \"npm run dev --workspace=packages/editor\"",
+    "build": "npm run build -w shared && npm run build -w server && npm run build -w client && npm run build -w editor"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

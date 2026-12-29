@@ -21,7 +21,7 @@ export class DebugHUD {
 
     const sliderD = $("detailDistance") as HTMLInputElement | null;
     sliderD?.addEventListener("input", () => {
-      if ($("detailDistanceValue")) $("distanceValue")!.textContent = sliderD.value;
+      if ($("detailDistanceValue")) $("detailDistanceValue")!.textContent = sliderD.value;
     });
 
     slider?.addEventListener("change", () => {
@@ -31,9 +31,9 @@ export class DebugHUD {
     });
 
     sliderD?.addEventListener("change", () => {
-      const val = Number(sliderD.value);
-      this.log(`Дальность детализации чанков: ${val}`);
-      onDetailDistanceChange(val);
+      const valD = Number(sliderD.value);
+      this.log(`Дальность детализации чанков: ${valD}`);
+      onDetailDistanceChange(valD);
     });
 
   }
